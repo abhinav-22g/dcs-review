@@ -21,6 +21,7 @@ export type StoredEntry = {
   metadataCid?: string | null // IPFS CID of metadata JSON (for chunked files)
   ownerAddr?: string | null // Owner's Ethereum address (for chunked files)
   onChainTx?: string | null // Transaction hash if registered on-chain
+  isShared?: boolean // True if this file is shared with current user (discovered from contract)
   // Note: encrypted file blob is stored separately under 'blob:<id>' (legacy files only)
   // For chunked files, blob is not stored locally - it's on IPFS
 }

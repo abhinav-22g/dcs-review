@@ -1,915 +1,213 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React from 'react'
 import type { StoredEntry } from '../lib.db'
+import { FileIcon } from './FileIcons'
 
-function getFileKind(mime?: string) {
-  if (!mime) return 'file'
-  if (mime === 'application/pdf') return 'pdf'
-  if (mime.startsWith('image/')) return 'image'
-  if (mime.startsWith('video/')) return 'video'
-  if (mime.startsWith('audio/')) return 'audio'
-  if (mime.includes('zip') || mime.includes('rar')) return 'archive'
-  return 'file'
-}
-
-function getExt(name: string) {
-  const idx = name.lastIndexOf('.')
-  if (idx === -1) return ''
-  return name.slice(idx + 1).toUpperCase()
-}
-
-function gridPreviewClasses(kind: string, theme: 'dark' | 'light') {
-  const base =
-    'mb-3 rounded-2xl border flex items-center justify-center overflow-hidden ' +
-    'transition-colors duration-150'
-
-  if (theme === 'dark') {
-    switch (kind) {
-      case 'image':
-        return base + ' bg-sky-950/70 border-sky-700'
-      case 'pdf':
-        return base + ' bg-rose-950/70 border-rose-700'
-      case 'video':
-        return base + ' bg-violet-950/70 border-violet-700'
-      case 'audio':
-        return base + ' bg-emerald-950/70 border-emerald-700'
-      case 'archive':
-        return base + ' bg-amber-950/70 border-amber-700'
-      default:
-        return base + ' bg-slate-900 border-slate-700'
-    }
-  } else {
-    switch (kind) {
-      case 'image':
-        return base + ' bg-sky-50 border-sky-200'
-      case 'pdf':
-        return base + ' bg-rose-50 border-rose-200'
-      case 'video':
-        return base + ' bg-violet-50 border-violet-200'
-      case 'audio':
-        return base + ' bg-emerald-50 border-emerald-200'
-      case 'archive':
-        return base + ' bg-amber-50 border-amber-200'
-      default:
-        return base + ' bg-slate-50 border-slate-200'
-    }
-  }
-}
-
-function gridIcon(kind: string) {
-  switch (kind) {
-    case 'image':
-      return '🖼️'
-    case 'pdf':
-      return '📕'
-    case 'video':
-      return '🎬'
-    case 'audio':
-      return '🎵'
-    case 'archive':
-      return '🗂️'
-    default:
-      return '📄'
-  }
-}
-
-
-type ViewMode = 'list' | 'grid'
-
-type Props = {
+type FileListProps = {
   entries: StoredEntry[]
   selectedId: string | null
-  selectedIds: string[]
-  viewMode: ViewMode
-  onChangeView: (mode: ViewMode) => void
-  onSetSelection: (ids: string[]) => void
-  onOpen: (id: string) => void
-  onRemove: (id: string) => void
-  isTrashView: boolean
-  showDetails: boolean
-  onToggleDetails: () => void
-  onRename: (id: string, name: string) => void
-  starredIds: string[]
-  onToggleStar: (id: string) => void
+  starredIds?: string[]
+  viewMode: 'list' | 'grid'
+  onSelect: (entry: StoredEntry) => void
+  onDownload?: (entry: StoredEntry) => void
+  onShare?: (entry: StoredEntry) => void
+  onDelete?: (entry: StoredEntry) => void
+  onRestore?: (entry: StoredEntry) => void // NEW
+  onToggleStar?: (entry: StoredEntry) => void
   theme: 'dark' | 'light'
+  isTrash?: boolean // NEW: Changes the UI mode
 }
 
-export function FileList({
-  entries,
-  selectedIds,
-  viewMode,
-  onChangeView,
-  onSetSelection,
-  onOpen,
-  onRemove,
-  isTrashView,
-  showDetails,
-  onToggleDetails,
-  onRename,
-  starredIds,
-  onToggleStar,
-  theme,
-}: Props) {
-  const [sortBy, setSortBy] = useState<'name' | 'size' | 'date'>('name')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+export function FileList({ entries, starredIds = [], viewMode, onSelect, onDownload, onShare, onDelete, onRestore, onToggleStar, theme, isTrash = false }: FileListProps) {
   const isDark = theme === 'dark'
+  
+  const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { 
+    month: 'short', day: 'numeric', year: 'numeric' 
+  })
 
-  const sortedEntries = useMemo(() => {
-    const arr = [...entries]
-    arr.sort((a, b) => {
-      if (sortBy === 'name') {
-        const an = (a.name || '').toLowerCase()
-        const bn = (b.name || '').toLowerCase()
-        if (an < bn) return sortDir === 'asc' ? -1 : 1
-        if (an > bn) return sortDir === 'asc' ? 1 : -1
-        return 0
-      }
-      if (sortBy === 'size') {
-        const av = a.size || 0
-        const bv = b.size || 0
-        return sortDir === 'asc' ? av - bv : bv - av
-      }
-      const at = a.createdAt ? new Date(a.createdAt).getTime() : 0
-      const bt = b.createdAt ? new Date(b.createdAt).getTime() : 0
-      return sortDir === 'asc' ? at - bt : bt - at
-    })
-    return arr
-  }, [entries, sortBy, sortDir])
-
-  const hasSelection = selectedIds.length > 0
-  const allStarred = hasSelection && selectedIds.every(id => starredIds.includes(id))
-  const bulkStarLabel = allStarred ? 'Unstar' : 'Star'
-
-  function handleBulkRemove() {
-    selectedIds.forEach(onRemove)
-    onSetSelection([])
+  function formatSize(bytes: number) {
+    if (bytes === 0) return '0 B'
+    const k = 1024
+    const sizes = ['B', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
   }
 
-  function handleBulkStar() {
-    selectedIds.forEach(onToggleStar)
-    onSetSelection([])
-  }
-
-  if (!sortedEntries.length) {
+  // --- GRID VIEW ---
+  if (viewMode === 'grid') {
     return (
-      <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
-        {isTrashView ? 'Trash is empty.' : 'No files yet. Drop something above to get started.'}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        {entries.map(e => {
+          const isStarred = starredIds.includes(e.id)
+          return (
+            <div
+              key={e.id}
+              onClick={() => onSelect(e)}
+              className={`
+                group relative p-6 rounded-3xl border transition-all duration-300 cursor-pointer flex flex-col items-center gap-4
+                ${isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-white border-slate-200 hover:shadow-lg'}
+                ${isTrash ? 'opacity-80 hover:opacity-100' : ''}
+              `}
+            >
+              {/* Star Button (Hidden in Trash) */}
+              {!isTrash && (
+                <button
+                  onClick={(ev) => { ev.stopPropagation(); onToggleStar?.(e); }}
+                  className={`
+                    absolute top-3 right-3 p-1.5 rounded-full transition-all z-10
+                    ${isStarred 
+                      ? 'text-amber-400 bg-amber-400/10' 
+                      : 'text-slate-400 opacity-0 group-hover:opacity-100 hover:bg-white/10 hover:text-amber-400'}
+                  `}
+                >
+                  <svg className="w-4 h-4" fill={isStarred ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                  </svg>
+                </button>
+              )}
+
+              <div className="transition-transform duration-300 group-hover:scale-110">
+                <FileIcon name={e.name} mime={e.mime} size="lg" className={isTrash ? 'grayscale opacity-70' : ''} />
+              </div>
+
+              <div className="text-center w-full">
+                <div className={`font-bold text-sm truncate w-full ${isDark ? 'text-white' : 'text-slate-800'} ${isTrash ? 'line-through decoration-slate-500' : ''}`}>{e.name}</div>
+                <div className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {formatSize(e.size)} • {formatDate(e.createdAt)}
+                </div>
+              </div>
+
+              {/* Status Badge */}
+              {isTrash ? (
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 text-red-500 text-[10px] font-bold uppercase tracking-wider border border-red-500/20">
+                  <span>Deleted</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-500 text-[10px] font-bold uppercase tracking-wider">
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7"/></svg>
+                  Pinned
+                </div>
+              )}
+              
+              {/* Grid Hover Actions for Trash */}
+              {isTrash && (
+                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm rounded-3xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                   <button onClick={(ev) => { ev.stopPropagation(); onRestore?.(e); }} className="p-3 bg-white/10 hover:bg-white/20 rounded-full text-emerald-400" title="Restore">
+                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                   </button>
+                   <button onClick={(ev) => { ev.stopPropagation(); onDelete?.(e); }} className="p-3 bg-white/10 hover:bg-red-500/20 rounded-full text-red-500" title="Delete Permanently">
+                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                   </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
     )
   }
 
-  const toolbarText = isDark ? 'text-slate-500' : 'text-slate-600'
-  const selectClass = isDark
-    ? 'bg-slate-900 border border-slate-700 rounded-full px-2 py-1 text-[11px] text-slate-200'
-    : 'bg-white border border-slate-300 rounded-full px-2 py-1 text-[11px] text-slate-700'
-
-  const toggleBase = 'px-3 py-1 rounded-full border text-xs'
-  const inactiveToggle = isDark
-    ? 'border-slate-700 text-slate-400 hover:border-slate-500'
-    : 'border-slate-300 text-slate-500 hover:border-slate-500'
-
+  // --- LIST VIEW ---
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* toolbar */}
-      <div className={`flex items-center justify-between px-6 py-2 text-xs ${toolbarText}`}>
-        <div className="flex items-center gap-2">
-          {hasSelection ? (
-            <>
-              <span>{selectedIds.length} selected</span>
-              <button
-                type="button"
-                className="rounded-full border border-rose-500/60 text-rose-500 px-3 py-1 hover:bg-rose-500/10"
-                onClick={handleBulkRemove}
-              >
-                {isTrashView ? 'Delete' : 'Trash'}
-              </button>
-              <button
-                type="button"
-                className="rounded-full border border-amber-500/60 text-amber-500 px-3 py-1 hover:bg-amber-500/10"
-                onClick={handleBulkStar}
-              >
-                {bulkStarLabel}
-              </button>
-              <button
-                type="button"
-                className="rounded-full border border-slate-300 text-slate-500 px-3 py-1 hover:border-slate-500"
-                onClick={() => onSetSelection([])}
-              >
-                Clear
-              </button>
-            </>
-          ) : (
-            <>
-              <span>{isTrashView ? 'Trash' : 'My Drive'}</span>
-              <span className="hidden sm:inline-flex items-center gap-1">
-                <span>• Sort by</span>
-                <select
-                  value={sortBy}
-                  onChange={e => setSortBy(e.target.value as 'name' | 'size' | 'date')}
-                  className={selectClass}
-                >
-                  <option value="name">Name</option>
-                  <option value="size">Size</option>
-                  <option value="date">Date</option>
-                </select>
-                <button
-                  type="button"
-                  className={
-                    (isDark
-                      ? 'ml-1 rounded-full border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-500'
-                      : 'ml-1 rounded-full border border-slate-300 px-2 py-1 text-[11px] text-slate-600 hover:border-slate-500')
-                  }
-                  onClick={() => setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))}
-                >
-                  {sortDir === 'asc' ? '↑' : '↓'}
-                </button>
-              </span>
-            </>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            className={
-              toggleBase +
-              ' ' +
-              (showDetails
-                ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600'
-                : inactiveToggle)
-            }
-            onClick={onToggleDetails}
-          >
-            Details
-          </button>
-          <button
-            className={
-              toggleBase +
-              ' ' +
-              (viewMode === 'list'
-                ? 'border-sky-500 bg-sky-500/10 text-sky-600'
-                : inactiveToggle)
-            }
-            onClick={() => onChangeView('list')}
-          >
-            List
-          </button>
-          <button
-            className={
-              toggleBase +
-              ' ' +
-              (viewMode === 'grid'
-                ? 'border-sky-500 bg-sky-500/10 text-sky-600'
-                : inactiveToggle)
-            }
-            onClick={() => onChangeView('grid')}
-          >
-            Grid
-          </button>
-        </div>
+    <div className="space-y-1">
+      <div className={`grid grid-cols-12 px-4 py-3 text-[11px] font-bold uppercase tracking-widest ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+        <div className="col-span-5 pl-2">File Name</div>
+        <div className="col-span-2">Size</div>
+        <div className="col-span-3">Date</div>
+        <div className="col-span-2 text-right pr-2">Actions</div>
       </div>
 
-      {viewMode === 'list' ? (
-        <ListView
-          entries={sortedEntries}
-          selectedIds={selectedIds}
-          onSetSelection={onSetSelection}
-          onOpen={onOpen}
-          onRemove={onRemove}
-          isTrashView={isTrashView}
-          onRename={onRename}
-          starredIds={starredIds}
-          onToggleStar={onToggleStar}
-          theme={theme}
-        />
-      ) : (
-        <GridView
-          entries={sortedEntries}
-          selectedIds={selectedIds}
-          onSetSelection={onSetSelection}
-          onOpen={onOpen}
-          onRemove={onRemove}
-          isTrashView={isTrashView}
-          onRename={onRename}
-          starredIds={starredIds}
-          onToggleStar={onToggleStar}
-          theme={theme}
-        />
-      )}
-    </div>
-  )
-}
-
-/* ---------- shared item-click helper ---------- */
-
-function handleItemClick(
-  ev: React.MouseEvent,
-  id: string,
-  entries: StoredEntry[],
-  selectedIds: string[],
-  onSetSelection: (ids: string[]) => void
-) {
-  ev.preventDefault()
-  const multiKey = ev.ctrlKey || ev.metaKey
-  const shiftKey = ev.shiftKey
-
-  const orderIds = entries.map(e => e.id)
-
-  if (shiftKey && selectedIds.length > 0) {
-    const lastSelected =
-      [...selectedIds].reverse().find(x => orderIds.includes(x)) || id
-    const start = orderIds.indexOf(lastSelected)
-    const end = orderIds.indexOf(id)
-    if (start === -1 || end === -1) {
-      onSetSelection([id])
-      return
-    }
-    const [from, to] = start < end ? [start, end] : [end, start]
-    const rangeIds = orderIds.slice(from, to + 1)
-    const union = Array.from(new Set([...selectedIds, ...rangeIds]))
-    onSetSelection(union)
-    return
-  }
-
-  if (multiKey) {
-    if (selectedIds.includes(id)) {
-      onSetSelection(selectedIds.filter(x => x !== id))
-    } else {
-      onSetSelection([...selectedIds, id])
-    }
-    return
-  }
-
-  onSetSelection([id])
-}
-
-/* ---------- LIST VIEW (with marquee + theme) ---------- */
-
-function ListView({
-  entries,
-  selectedIds,
-  onSetSelection,
-  onOpen,
-  onRemove,
-  isTrashView,
-  onRename,
-  starredIds,
-  onToggleStar,
-  theme,
-}: {
-  entries: StoredEntry[]
-  selectedIds: string[]
-  onSetSelection: (ids: string[]) => void
-  onOpen: (id: string) => void
-  onRemove: (id: string) => void
-  isTrashView: boolean
-  onRename: (id: string, name: string) => void
-  starredIds: string[]
-  onToggleStar: (id: string) => void
-  theme: 'dark' | 'light'
-}) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editingName, setEditingName] = useState('')
-  const isDark = theme === 'dark'
-
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map())
-  const [dragging, setDragging] = useState(false)
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
-  const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null)
-
-  useEffect(() => {
-    if (!dragging || !dragStart || !dragCurrent || !containerRef.current) return
-
-    const x1 = Math.min(dragStart.x, dragCurrent.x)
-    const x2 = Math.max(dragStart.x, dragCurrent.x)
-    const y1 = Math.min(dragStart.y, dragCurrent.y)
-    const y2 = Math.max(dragStart.y, dragCurrent.y)
-
-    const containerRect = containerRef.current.getBoundingClientRect()
-    const selected: string[] = []
-
-    entries.forEach(e => {
-      const el = itemRefs.current.get(e.id)
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      const rx1 = r.left - containerRect.left
-      const ry1 = r.top - containerRect.top
-      const rx2 = rx1 + r.width
-      const ry2 = ry1 + r.height
-
-      const intersects = rx2 >= x1 && rx1 <= x2 && ry2 >= y1 && ry1 <= y2
-      if (intersects) selected.push(e.id)
-    })
-
-    onSetSelection(selected)
-  }, [dragging, dragStart, dragCurrent, entries, onSetSelection])
-
-  function onMouseDownContainer(ev: React.MouseEvent<HTMLDivElement>) {
-    if (ev.button !== 0) return
-    const target = ev.target as HTMLElement
-    if (target.closest('[data-file-id]')) return
-
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-
-    ev.preventDefault()
-    const x = ev.clientX - rect.left
-    const y = ev.clientY - rect.top
-    setDragging(true)
-    setDragStart({ x, y })
-    setDragCurrent({ x, y })
-    onSetSelection([])
-  }
-
-  function onMouseMoveContainer(ev: React.MouseEvent<HTMLDivElement>) {
-    if (!dragging) return
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const x = ev.clientX - rect.left
-    const y = ev.clientY - rect.top
-    setDragCurrent({ x, y })
-  }
-
-  function onMouseUpContainer() {
-    if (!dragging) return
-    setDragging(false)
-    setDragStart(null)
-    setDragCurrent(null)
-  }
-
-  const headerRowClass =
-    'px-6 py-2 flex items-center ' +
-    (isDark
-      ? 'border-b border-slate-800 bg-slate-900 text-slate-200'
-      : 'border-b border-slate-200 bg-slate-100 text-slate-700')
-
-  return (
-    <div
-      ref={containerRef}
-      className={
-        'text-sm flex-1 overflow-auto relative ' +
-        (isDark ? 'text-slate-200 bg-slate-950' : 'text-slate-800 bg-slate-50')
-      }
-      onMouseDown={onMouseDownContainer}
-      onMouseMove={onMouseMoveContainer}
-      onMouseUp={onMouseUpContainer}
-      onMouseLeave={onMouseUpContainer}
-    >
-      {dragging && dragStart && dragCurrent && (
-        <div
-          className="absolute border border-sky-400/80 bg-sky-400/10 pointer-events-none z-10"
-          style={{
-            left: Math.min(dragStart.x, dragCurrent.x),
-            top: Math.min(dragStart.y, dragCurrent.y),
-            width: Math.abs(dragCurrent.x - dragStart.x),
-            height: Math.abs(dragCurrent.y - dragStart.y),
-          }}
-        />
-      )}
-
-      <div className={headerRowClass}>
-        <div className="w-6" />
-        <div className="flex-1 flex items-center gap-1">
-          <span>Name</span>
-        </div>
-        <div className={isDark ? 'w-32 text-right text-slate-400' : 'w-32 text-right text-slate-600'}>
-          Size
-        </div>
-        <div className={isDark ? 'w-48 text-right text-slate-400' : 'w-48 text-right text-slate-600'}>
-          Created
-        </div>
-        <div className={isDark ? 'w-28 text-right text-slate-400' : 'w-28 text-right text-slate-600'}>
-          Actions
-        </div>
-      </div>
-
-      <div className={isDark ? 'divide-y divide-slate-800' : 'divide-y divide-slate-200'}>
-        {entries.map(e => {
-          const isSelected = selectedIds.includes(e.id)
-          const isEditing = editingId === e.id
-          const isStarred = starredIds.includes(e.id)
-
-          const rowClass =
-            'px-6 py-2 flex items-center cursor-pointer ' +
-            (isSelected
-              ? isDark
-                ? 'bg-slate-800/80 border-l-2 border-l-sky-400'
-                : 'bg-sky-50 border-l-2 border-l-sky-400'
-              : isDark
-              ? 'hover:bg-slate-900'
-              : 'hover:bg-slate-100')
-
-          const nameInputClass =
-            'rounded px-2 py-1 text-xs w-full border ' +
-            (isDark
-              ? 'bg-slate-900 border-slate-700 text-slate-100'
-              : 'bg-white border-slate-300 text-slate-800')
-
-          const sizeClass = 'w-32 text-right ' + (isDark ? 'text-slate-300' : 'text-slate-700')
-          const dateClass = 'w-48 text-right ' + (isDark ? 'text-slate-400' : 'text-slate-600')
-
-          return (
-            <div
-              key={e.id}
-              data-file-id={e.id}
-              ref={el => {
-                if (el) itemRefs.current.set(e.id, el)
-                else itemRefs.current.delete(e.id)
-              }}
-              className={rowClass}
-              onClick={ev => handleItemClick(ev, e.id, entries, selectedIds, onSetSelection)}
-              onDoubleClick={ev => {
-                ev.stopPropagation()
-                onOpen(e.id)
-              }}
-            >
-              <div className="w-6 text-slate-500">📄</div>
-              <div className="flex-1 flex items-center gap-2">
-                {isEditing ? (
-                  <input
-                    autoFocus
-                    value={editingName}
-                    onChange={ev => setEditingName(ev.target.value)}
-                    onBlur={() => {
-                      const trimmed = editingName.trim()
-                      if (trimmed && trimmed !== e.name) {
-                        onRename(e.id, trimmed)
-                      }
-                      setEditingId(null)
-                    }}
-                    onKeyDown={ev => {
-                      if (ev.key === 'Enter') {
-                        ;(ev.target as HTMLInputElement).blur()
-                      } else if (ev.key === 'Escape') {
-                        setEditingId(null)
-                      }
-                    }}
-                    className={nameInputClass}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="text-sm text-left truncate hover:underline"
-                    onClick={ev => {
-                      ev.stopPropagation()
-                      setEditingId(e.id)
-                      setEditingName(e.name)
-                    }}
-                  >
-                    {e.name}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className={
-                    'text-[13px]' +
-                    (isStarred ? ' text-amber-400' : ' text-slate-500 hover:text-amber-400')
-                  }
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    onToggleStar(e.id)
-                  }}
-                  aria-label={isStarred ? 'Unstar' : 'Star'}
-                >
-                  {isStarred ? '★' : '☆'}
-                </button>
-
-                <span className="ml-1 inline-flex items-center rounded-full bg-emerald-500/15 text-emerald-600 text-[11px] px-2 py-[1px]">
-                  encrypted
-                </span>
+      {entries.map(e => {
+        const isStarred = starredIds.includes(e.id)
+        return (
+          <div
+            key={e.id}
+            onClick={() => onSelect(e)}
+            className={`
+              grid grid-cols-12 items-center px-4 py-3 rounded-2xl border border-transparent cursor-pointer transition-all duration-200 group
+              ${isDark ? 'hover:bg-white/5 text-slate-200' : 'hover:bg-white text-slate-700 hover:shadow-sm'}
+              ${isTrash ? 'opacity-75 hover:opacity-100' : ''}
+            `}
+          >
+            {/* Name & Icon */}
+            <div className="col-span-5 flex items-center gap-4 min-w-0">
+              <div className="shrink-0">
+                 <FileIcon name={e.name} mime={e.mime} size="sm" className={isTrash ? 'grayscale' : ''} />
               </div>
-
-              <div className={sizeClass}>{formatBytes(e.size)}</div>
-              <div className={dateClass}>
-                {e.createdAt ? new Date(e.createdAt).toLocaleString() : ''}
-              </div>
-              <div className="w-28 text-right space-x-3">
-                <button
-                  className="text-sky-500 hover:underline"
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    onOpen(e.id)
-                  }}
-                >
-                  Open
-                </button>
-                <button
-                  className="text-rose-500 hover:underline"
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    onRemove(e.id)
-                  }}
-                >
-                  {isTrashView ? 'Delete' : 'Trash'}
-                </button>
+              <div className="min-w-0 flex flex-col">
+                 <div className="flex items-center gap-2">
+                   <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-slate-900'} ${isTrash ? 'line-through decoration-slate-500' : ''}`}>{e.name}</span>
+                   {isStarred && !isTrash && (
+                     <svg className="w-3 h-3 text-amber-400 fill-amber-400" viewBox="0 0 24 24" stroke="none">
+                       <path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                     </svg>
+                   )}
+                 </div>
+                 {/* Badge: Pinned vs Deleted */}
+                 {isTrash ? (
+                   <div className="flex items-center gap-1 mt-0.5 text-[10px] text-red-500 font-medium">
+                     <span>Deleted</span>
+                   </div>
+                 ) : (
+                   <div className="flex items-center gap-1 mt-0.5 text-[10px] text-emerald-500 font-medium">
+                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7"/></svg>
+                     <span>Pinned</span>
+                   </div>
+                 )}
               </div>
             </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 
-/* ---------- GRID VIEW (with marquee + theme) ---------- */
-
-function GridView({
-  entries,
-  selectedIds,
-  onSetSelection,
-  onOpen,
-  onRemove,
-  isTrashView,
-  onRename,
-  starredIds,
-  onToggleStar,
-  theme,
-}: {
-  entries: StoredEntry[]
-  selectedIds: string[]
-  onSetSelection: (ids: string[]) => void
-  onOpen: (id: string) => void
-  onRemove: (id: string) => void
-  isTrashView: boolean
-  onRename: (id: string, name: string) => void
-  starredIds: string[]
-  onToggleStar: (id: string) => void
-  theme: 'dark' | 'light'
-}) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editingName, setEditingName] = useState('')
-  const isDark = theme === 'dark'
-
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map())
-
-  const [dragging, setDragging] = useState(false)
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
-  const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null)
-
-  useEffect(() => {
-    if (!dragging || !dragStart || !dragCurrent || !containerRef.current) return
-
-    const x1 = Math.min(dragStart.x, dragCurrent.x)
-    const x2 = Math.max(dragStart.x, dragCurrent.x)
-    const y1 = Math.min(dragStart.y, dragCurrent.y)
-    const y2 = Math.max(dragStart.y, dragCurrent.y)
-
-    const containerRect = containerRef.current.getBoundingClientRect()
-    const selected: string[] = []
-
-    entries.forEach(e => {
-      const el = itemRefs.current.get(e.id)
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      const rx1 = r.left - containerRect.left
-      const ry1 = r.top - containerRect.top
-      const rx2 = rx1 + r.width
-      const ry2 = ry1 + r.height
-
-      const intersects = rx2 >= x1 && rx1 <= x2 && ry2 >= y1 && ry1 <= y2
-      if (intersects) selected.push(e.id)
-    })
-
-    onSetSelection(selected)
-  }, [dragging, dragStart, dragCurrent, entries, onSetSelection])
-
-  function onMouseDownContainer(ev: React.MouseEvent<HTMLDivElement>) {
-    if (ev.button !== 0) return
-    const target = ev.target as HTMLElement
-    if (target.closest('[data-file-id]')) return
-
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-
-    ev.preventDefault()
-    const x = ev.clientX - rect.left
-    const y = ev.clientY - rect.top
-    setDragging(true)
-    setDragStart({ x, y })
-    setDragCurrent({ x, y })
-    onSetSelection([])
-  }
-
-  function onMouseMoveContainer(ev: React.MouseEvent<HTMLDivElement>) {
-    if (!dragging) return
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const x = ev.clientX - rect.left
-    const y = ev.clientY - rect.top
-    setDragCurrent({ x, y })
-  }
-
-  function onMouseUpContainer() {
-    if (!dragging) return
-    setDragging(false)
-    setDragStart(null)
-    setDragCurrent(null)
-  }
-
-  const containerBg = isDark ? 'bg-slate-950' : 'bg-slate-50'
-
-  return (
-    <div
-      ref={containerRef}
-      className={`flex-1 px-6 pb-4 overflow-auto relative ${containerBg}`}
-      onMouseDown={onMouseDownContainer}
-      onMouseMove={onMouseMoveContainer}
-      onMouseUp={onMouseUpContainer}
-      onMouseLeave={onMouseUpContainer}
-    >
-      {dragging && dragStart && dragCurrent && (
-        <div
-          className="absolute border border-sky-400/80 bg-sky-400/10 pointer-events-none z-10"
-          style={{
-            left: Math.min(dragStart.x, dragCurrent.x),
-            top: Math.min(dragStart.y, dragCurrent.y),
-            width: Math.abs(dragCurrent.x - dragStart.x),
-            height: Math.abs(dragCurrent.y - dragStart.y),
-          }}
-        />
-      )}
-
-      <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">Upload</div>
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {entries.map(e => {
-          const isSelected = selectedIds.includes(e.id)
-          const isEditing = editingId === e.id
-          const label = typeLabel(e.mime)
-          const badge =
-            label === 'PDF'
-              ? 'bg-rose-500/20 text-rose-600'
-              : label === 'Video'
-              ? 'bg-emerald-500/20 text-emerald-600'
-              : label === 'Code'
-              ? 'bg-sky-500/20 text-sky-600'
-              : 'bg-slate-500/10 text-slate-600'
-          const isStarred = starredIds.includes(e.id)
-
-          const kind = getFileKind(e.mime)
-          const ext = getExt(e.name)
-
-          const cardClassBase = isSelected
-            ? isDark
-              ? 'bg-slate-900 border-sky-400 shadow-[0_0_0_1px_rgba(56,189,248,0.6)]'
-              : 'bg-sky-50 border-sky-400 shadow-[0_0_0_1px_rgba(56,189,248,0.5)]'
-            : isDark
-            ? 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
-            : 'bg-white border-slate-200 hover:border-slate-400'
-
-          const encryptedPill =
-            'text-xs font-medium px-2 py-[2px] rounded-full inline-flex items-center gap-1 ' +
-            (isDark ? 'bg-slate-800 text-slate-100' : 'bg-slate-100 text-slate-700')
-
-          const nameInputClass =
-            'bg-transparent border rounded px-2 py-1 text-xs w-full ' +
-            (isDark ? 'border-slate-700 text-slate-100' : 'border-slate-300 text-slate-800')
-
-          return (
-            <div
-              key={e.id}
-              data-file-id={e.id}
-              ref={el => {
-                if (el) itemRefs.current.set(e.id, el)
-                else itemRefs.current.delete(e.id)
-              }}
-              className={
-                'rounded-2xl border px-3 pt-3 pb-2 flex flex-col justify-between cursor-pointer ' +
-                cardClassBase
-              }
-              onClick={ev => handleItemClick(ev, e.id, entries, selectedIds, onSetSelection)}
-              onDoubleClick={ev => {
-                ev.stopPropagation()
-                onOpen(e.id)
-              }}
-            >
-              <div className="mb-3">
-                <div className="flex items-center justify-between mb-1">
-                  <button
-                    type="button"
-                    className={
-                      'text-sm ' +
-                      (isStarred ? 'text-amber-400' : 'text-slate-500 hover:text-amber-400')
-                    }
-                    onClick={ev => {
-                      ev.stopPropagation()
-                      onToggleStar(e.id)
-                    }}
-                  >
-                    {isStarred ? '★' : '☆'}
-                  </button>
-                </div>
-
-                {/* NEW: richer preview panel */}
-                <div className={gridPreviewClasses(kind, theme)}>
-                  <div className="relative w-full h-28 flex items-center justify-center">
-                    <span className="text-4xl select-none">{gridIcon(kind)}</span>
-
-                    {ext && (
-                      <div className="absolute top-2 left-2 px-2 py-[2px] rounded-full text-[10px] font-semibold uppercase bg-black/40 text-slate-50 backdrop-blur">
-                        {ext}
-                      </div>
-                    )}
-
-                    <div className="absolute bottom-2 right-2 px-2 py-[2px] rounded-full text-[10px] font-medium bg-black/35 text-slate-50 backdrop-blur">
-                      {label}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between mb-1">
-                  <div className={encryptedPill}>
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                    <span>encrypted</span>
-                  </div>
-                  <span className={`text-[11px] px-2 py-[1px] rounded-full ${badge}`}>{label}</span>
-                </div>
-
-                <div className="mt-1 flex flex-col gap-1">
-                  {isEditing ? (
-                    <input
-                      autoFocus
-                      value={editingName}
-                      onChange={ev => setEditingName(ev.target.value)}
-                      onBlur={() => {
-                        const trimmed = editingName.trim()
-                        if (trimmed && trimmed !== e.name) {
-                          onRename(e.id, trimmed)
-                        }
-                        setEditingId(null)
-                      }}
-                      onKeyDown={ev => {
-                        if (ev.key === 'Enter') {
-                          ;(ev.target as HTMLInputElement).blur()
-                        } else if (ev.key === 'Escape') {
-                          setEditingId(null)
-                        }
-                      }}
-                      className={nameInputClass}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className="text-sm text-left truncate hover:underline"
-                      onClick={ev => {
-                        ev.stopPropagation()
-                        setEditingId(e.id)
-                        setEditingName(e.name)
-                      }}
-                    >
-                      {e.name}
-                    </button>
-                  )}
-                  <div className="text-xs text-slate-500">{formatBytes(e.size)}</div>
-                  <div className="text-xs text-slate-500">
-                    {e.createdAt ? new Date(e.createdAt).toLocaleString() : ''}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-xs mt-2">
-                <button
-                  className="text-sky-600 hover:underline"
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    onOpen(e.id)
-                  }}
-                >
-                  Open
-                </button>
-                <button
-                  className="text-rose-500 hover:underline"
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    onRemove(e.id)
-                  }}
-                >
-                  {isTrashView ? 'Delete' : 'Trash'}
-                </button>
-              </div>
+            <div className="col-span-2 text-xs font-medium opacity-80">
+              {formatSize(e.size)}
             </div>
-          )
-        })}
-      </div>
+
+            <div className="col-span-3 text-xs font-mono opacity-60">
+               {formatDate(e.createdAt)}
+            </div>
+
+            {/* ACTIONS */}
+            <div className="col-span-2 flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              {isTrash ? (
+                // --- TRASH ACTIONS: Restore & Delete Forever ---
+                <>
+                  <button 
+                    onClick={(ev) => { ev.stopPropagation(); onRestore?.(e); }}
+                    className={`p-2 rounded-lg transition-colors ${isDark ? 'hover:bg-emerald-500/20 text-emerald-400' : 'hover:bg-emerald-50 text-emerald-600'}`}
+                    title="Restore"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                  </button>
+                  <button 
+                    onClick={(ev) => { ev.stopPropagation(); onDelete?.(e); }}
+                    className={`p-2 rounded-lg transition-colors ${isDark ? 'hover:bg-red-500/20 text-red-400' : 'hover:bg-red-50 text-red-600'}`}
+                    title="Delete Permanently"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 6l12 12" /></svg>
+                  </button>
+                </>
+              ) : (
+                // --- NORMAL ACTIONS ---
+                <>
+                  <button 
+                    onClick={(ev) => { ev.stopPropagation(); onToggleStar?.(e); }}
+                    className={`p-2 rounded-lg transition-colors ${isStarred ? 'text-amber-400' : (isDark ? 'hover:bg-amber-400/10 hover:text-amber-400 text-slate-500' : 'hover:bg-slate-100 hover:text-amber-500 text-slate-400')}`}
+                  >
+                    <svg className="w-4 h-4" fill={isStarred ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" /></svg>
+                  </button>
+                  <button onClick={(ev) => { ev.stopPropagation(); onDownload?.(e); }} className={`p-2 rounded-lg ${isDark ? 'hover:bg-cyan-500/20 text-cyan-400' : 'hover:bg-cyan-50 text-cyan-600'}`}>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                  </button>
+                  <button onClick={(ev) => { ev.stopPropagation(); onShare?.(e); }} className={`p-2 rounded-lg ${isDark ? 'hover:bg-purple-500/20 text-purple-400' : 'hover:bg-purple-50 text-purple-600'}`}>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                  </button>
+                  <button onClick={(ev) => { ev.stopPropagation(); onDelete?.(e); }} className={`p-2 rounded-lg ${isDark ? 'hover:bg-red-500/20 text-red-400' : 'hover:bg-red-50 text-red-600'}`}>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
-}
-
-
-/* ---------- helpers ---------- */
-
-function typeLabel(mime?: string) {
-  if (!mime) return 'File'
-  if (mime.startsWith('image/')) return 'Image'
-  if (mime.startsWith('video/')) return 'Video'
-  if (mime === 'application/pdf') return 'PDF'
-  if (mime.includes('javascript') || mime.includes('json') || mime.includes('text/x-')) return 'Code'
-  return 'File'
-}
-
-function formatBytes(n?: number) {
-  if (!n && n !== 0) return ''
-  if (n < 1024) return `${n} B`
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
-  return `${(n / 1024 ** 3).toFixed(2)} GB`
 }

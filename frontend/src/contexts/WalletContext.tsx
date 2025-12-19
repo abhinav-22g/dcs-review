@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { ethers } from "ethers";
+import { requestDecryptionFromMetaMask } from "../utils/decryption";
 
 interface WalletContextType {
   account: string | null;
@@ -138,7 +139,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
     
     // Use pure browser decryption with signature-based key derivation
-    const { requestDecryptionFromMetaMask } = await import("../utils/decryption");
     return await requestDecryptionFromMetaMask(encryptedData, signer, acct);
   }
 

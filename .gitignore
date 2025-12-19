@@ -44,3 +44,93 @@ pnpm-lock.yaml
 *.swp
 *.swo
 *.tmp
+# ============================================
+# TEST FILES & CONFIGURATIONS
+# ============================================
+
+# Frontend tests
+/frontend/src/tests/
+/frontend/**/*.test.ts
+/frontend/**/*.test.tsx
+/frontend/**/*.spec.js
+/frontend/**/*.spec.ts
+/frontend/vitest.config.ts
+/frontend/cypress.config.cjs
+
+# Frontend Cypress test artifacts
+/frontend/cypress/
+/frontend/cypress/e2e/
+/frontend/cypress/screenshots/
+/frontend/cypress/videos/
+/frontend/cypress/support/
+
+# Server tests
+/server/test/
+/server/**/*.test.js
+/server/test-output.txt
+/server/test-results.txt
+/server/scripts/client-test.js
+/server/scripts/verify-full-stack.js
+
+# ============================================
+# DOCUMENTATION FILES
+# ============================================
+
+# Root documentation
+README.md
+BACKEND_TESTS_FINAL_REPORT.md
+BACKEND_TEST_RESULTS_CLEAN.txt
+DASHBOARD_UI_IMPLEMENTATION.md
+DEPLOYMENT_CHECKLIST.md
+FINAL_SUMMARY.md
+FIXES_APPLIED.md
+FRONTEND_TEST_COMPLETION_REPORT.md
+FRONTEND_TEST_INDEX.md
+FRONTEND_TEST_QUICK_REFERENCE.md
+FRONTEND_TEST_SUITE_COMPLETE.md
+INTRO_PAGE_CHANGELOG.md
+INTRO_PAGE_DELIVERY_SUMMARY.md
+INTRO_PAGE_FINAL_STATUS.md
+INTRO_PAGE_IMPLEMENTATION.md
+INTRO_PAGE_INDEX.md
+INTRO_PAGE_QUICK_REFERENCE.md
+INTRO_PAGE_SUMMARY.md
+PRODUCTION_READY_SUMMARY.md
+PROJECT_READINESS_REVIEW.md
+SECURITY_AUDIT.md
+SECURITY_FIXES.md
+SETUP_GUIDE.md
+SHARED_FILES_FIX.md
+TEST_COVERAGE_ANALYSIS.md
+TEST_IMPLEMENTATION_FINAL.md
+Test_Report.md
+NON_FUNCTIONAL_FILES_ANALYSIS.md
+
+# ============================================
+# ARCHITECTURE & DEPLOYMENT FILES
+# ============================================
+
+# PlantUML diagrams
+dcs.puml
+deployment.puml
+
+# Setup scripts
+SETUP_AND_RUN_TESTS.sh
+
+# ============================================
+# DEMO & TEST UTILITY FOLDERS
+# ============================================
+
+# Demo folder
+/frontend-demo/
+
+# Test proxy folder
+/test-proxy/
+
+# ============================================
+# HARDHAT BUILD ARTIFACTS (Generated)
+# ============================================
+
+/server/artifacts/
+/server/cache/
+solidity-files-cache.json

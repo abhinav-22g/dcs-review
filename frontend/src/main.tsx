@@ -25,7 +25,7 @@ import './styles.css'
 const router = createBrowserRouter([
   { path: '/', element: <App /> },
   { path: '/my-drive', element: <App /> },
-  { path: '/shared', element: <App initialTab="shared" /> },
+  { path: '/shared', element: <App /> },
 ])
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

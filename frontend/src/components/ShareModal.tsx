@@ -62,55 +62,53 @@ export function ShareModal({ entry, onClose }:{ entry: StoredEntry, onClose: ()=
     try {
       const contract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer)
 
-      // Get the grantee's encryption public key using signature-based derivation
-      // Note: For sharing, the grantee needs to sign first to derive their key
-      // This is a simplified approach - in production, you'd have a flow where grantee signs first
-      // For now, we'll show an error explaining this limitation
-      throw new Error(
-        'File sharing with signature-based encryption requires the grantee to sign a message first. ' +
-        'This feature will be enhanced in a future update. ' +
-        'Currently, files can only be decrypted by the owner who uploaded them.'
-      )
+      // Step 1: Retrieve grantee's encryption public key from contract
+      // The grantee must have previously registered their public key via registerEncryptionKey()
+      const granteePublicKeyBase64 = await contract.getEncryptionKey(granteeAddr)
       
-      // TODO: Implement proper grantee signature flow:
-      // 1. Request grantee to connect wallet and sign message
-      // 2. Derive grantee's encryption keypair from signature
-      // 3. Encrypt owner's AES key to grantee's public key
-      // 4. Store on-chain
-      
-      // Example future implementation:
-      // const granteeProvider = new ethers.providers.Web3Provider(window.ethereum)
-      // const granteeSigner = granteeProvider.getSigner(granteeAddr)
-      // const { publicKeyBase64: granteePublicKey } = await requestEncryptionKeypair(granteeSigner, granteeAddr)
+      if (!granteePublicKeyBase64 || granteePublicKeyBase64.length === 0) {
+        throw new Error(
+          `Grantee at ${granteeAddr} has not registered an encryption key yet. ` +
+          'They must call registerEncryptionKey first. ' +
+          'Make sure they connect their wallet and register their public key.'
+        )
+      }
 
-      // Get owner's encrypted key from contract
+      // Step 2: Get owner's file record and encrypted key from contract
       const fileRecord = await contract.getFile(entry.ownerAddr!, entry.metadataCid!)
+      if (!fileRecord.existsOut) {
+        throw new Error('File not found on contract')
+      }
+      if (fileRecord.revokedOut) {
+        throw new Error('File has been revoked')
+      }
+
       const encryptedKeyBytes = utils.arrayify(fileRecord.encryptedKeyOut)
 
-      // Decrypt owner's key using signature-based key derivation (NO deprecated MetaMask decrypt API)
+      // Step 3: Decrypt owner's AES key using signature-based key derivation
       const aesKeyBase64 = await decryptWithSignature(encryptedKeyBytes, account)
       
       if (!aesKeyBase64 || aesKeyBase64.length === 0) {
-        throw new Error('Decryption returned empty result')
+        throw new Error('Failed to decrypt key: empty result')
       }
 
-      // Encrypt key for grantee using pure browser crypto
-      const { encryptForMetaMask } = await import('../utils/encryption')
-      const encryptedForGrantee = encryptForMetaMask(granteePublicKey, aesKeyBase64)
+      // Step 4: Encrypt the AES key for the grantee using their public key
+      const { encryptForRecipient } = await import('../utils/encryption')
+      const encryptedForGrantee = encryptForRecipient(granteePublicKeyBase64, aesKeyBase64)
       
-      // Defensive check before encoding
+      // Defensive validation
       if (!encryptedForGrantee || typeof encryptedForGrantee !== 'object') {
-        throw new Error('Failed to encrypt key for grantee: encryption returned invalid result')
+        throw new Error('Failed to encrypt key for grantee: invalid encryption result')
       }
       
       const encryptedStr = JSON.stringify(encryptedForGrantee)
       if (!encryptedStr || typeof encryptedStr !== 'string' || !encryptedStr.length) {
-        throw new Error('Failed to create encrypted key string for grantee')
+        throw new Error('Failed to serialize encrypted key')
       }
       
       const encryptedBytes = new TextEncoder().encode(encryptedStr)
 
-      // Grant access on-chain
+      // Step 5: Grant access on-chain with time bounds
       const tx = await contract.grantAccess(
         granteeAddr,
         entry.metadataCid!,
@@ -121,7 +119,35 @@ export function ShareModal({ entry, onClose }:{ entry: StoredEntry, onClose: ()=
 
       await tx.wait(1)
 
-      alert(`Access granted to ${granteeAddr}`)
+      // Step 6: Register the shared file on backend for cross-device discovery
+      try {
+        const PROXY_URL = import.meta.env.VITE_PROXY_URL || 'http://localhost:3000'
+        const shareResponse = await fetch(`${PROXY_URL}/share`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            owner: account,
+            grantee: granteeAddr,
+            metadataCid: entry.metadataCid,
+            name: entry.name,
+            fileName: entry.name,
+            fileSize: entry.size || 0,
+            mime: entry.mime || 'application/octet-stream'
+          })
+        })
+
+        if (!shareResponse.ok) {
+          console.warn('Failed to register shared file on backend:', await shareResponse.json())
+          // Don't fail - on-chain registration succeeded, just backend registration failed
+        } else {
+          console.log('Shared file registered on backend')
+        }
+      } catch (err) {
+        console.warn('Backend share registration error (non-fatal):', err)
+      }
+
+      setError(null)
+      alert(`Access granted to ${granteeAddr} from ${new Date(start * 1000).toLocaleString()} to ${new Date(end * 1000).toLocaleString()}`)
       onClose()
     } catch (err: any) {
       console.error('Grant access failed:', err)
